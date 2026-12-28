@@ -15,11 +15,11 @@ def make_set(**values):
 
 def make_workout(id="w1", title="Pull", reps=10):
     return {
-        "id": id, "title": title, "routine_id": "r1", "description": "", "start_time": "2026-09-11T21:43:46+00:00",
-        "end_time": "2026-09-11T22:50:00+00:00",
+        "id": id, "title": title, "routine_id": "r1", "description": "", "start_time": "2026-01-05T10:00:00+00:00",
+        "end_time": "2026-01-05T11:06:00+00:00",
         "exercises": [
             {"index": 0, "title": "Bent Over Row (Barbell)", "exercise_template_id": "55E6546F", "sets": [
-                make_set(type="warmup", weight_kg=40, reps=10), make_set(weight_kg=79.4, reps=reps, rpe=8), make_set(weight_kg=79.4, reps=0),
+                make_set(type="warmup", weight_kg=40, reps=10), make_set(weight_kg=75, reps=reps, rpe=8), make_set(weight_kg=75, reps=0),
             ]},
             {"index": 1, "title": "My Custom Move", "exercise_template_id": "gone", "sets": [make_set(duration_seconds=60)]},
         ],
@@ -74,7 +74,7 @@ def test_import(server):
     before = len(db.rows("SELECT * FROM exercises"))
     assert hevy.sync(timezone.utc)["workouts"] == 1
     w = db.rows("SELECT * FROM workouts")[0]
-    assert (w["date"], w["duration_min"], w["started_at"]) == ("2026-09-11", 66, "2026-09-11T21:43:46Z")
+    assert (w["date"], w["duration_min"], w["started_at"]) == ("2026-01-05", 66, "2026-01-05T10:00:00Z")
     sets = db.rows("SELECT s.*, e.name FROM sets s JOIN exercises e ON e.id = s.exercise_id ORDER BY s.id")
     assert [(s["name"], s["reps"], s["duration_s"], s["warmup"]) for s in sets] == [
         ("Bent Over Row (Barbell)", 10, None, 1), ("Bent Over Row (Barbell)", 10, None, 0), ("My Custom Move", None, 60, 0),
