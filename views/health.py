@@ -136,7 +136,7 @@ with symptoms:
     logged = db.query("SELECT * FROM symptoms ORDER BY date DESC, id DESC")
     if not logged.empty:
         # What was taken in the week before each entry, to help spot patterns.
-        doses = db.query("SELECT DISTINCT substr(d.taken_at, 1, 10) day, c.name FROM doses d JOIN compounds c ON c.id = d.compound_id")
+        doses = db.query("SELECT DISTINCT substr(d.taken_at, 1, 10) AS day, c.name FROM doses d JOIN compounds c ON c.id = d.compound_id")
         def taken_before(day: str) -> str:
             start = (pd.Timestamp(day) - pd.Timedelta(days=7)).date().isoformat()
             return ", ".join(sorted(doses[(doses["day"] >= start) & (doses["day"] <= day)]["name"].unique()))

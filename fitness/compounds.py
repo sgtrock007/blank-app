@@ -5,7 +5,6 @@ This is a log of what the user decides to take. It never suggests a compound, do
 
 from __future__ import annotations
 
-import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -192,7 +191,7 @@ def _manage(compounds: list[dict[str, Any]], category: str, key: str) -> None:
                         db.apply_changes("compounds", {c["id"]: values})
                     else:
                         db.insert("compounds", category=category, **values)
-                except sqlite3.Error as exc:
+                except db.Error as exc:
                     st.error(ui.explain(exc))
                 else:
                     ui.saved(f"Saved {name.strip()}")

@@ -2,3 +2,9 @@ streamlit>=1.58
 pandas>=2.2
 altair>=5.5
 tzdata
+requests>=2.31
+anthropic>=2.25,<3
+pillow>=11
+pillow-heif>=0.21
+psycopg[binary]>=3.2
+psycopg-pool>=3.2

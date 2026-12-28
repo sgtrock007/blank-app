@@ -1,4 +1,3 @@
-import sqlite3
 from datetime import time
 
 import streamlit as st
@@ -28,7 +27,7 @@ with st.form("sleep"):
                     "sleep", date=day.isoformat(), bedtime=bed.isoformat("minutes"), wake_time=wake.isoformat("minutes"),
                     awake_min=awake, quality=quality, hrv=hrv, notes=notes or None,
                 )
-            except sqlite3.IntegrityError:
+            except db.Error:
                 st.error("That night is already logged. Edit it in the table below.")
             else:
                 ui.saved("Night saved")

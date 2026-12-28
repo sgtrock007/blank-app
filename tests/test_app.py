@@ -1,9 +1,11 @@
+import io
 from datetime import date, datetime, timedelta
 
 import pytest
+from PIL import Image
 from streamlit.testing.v1 import AppTest
 
-from fitness import compounds, db
+from fitness import compounds, db, food_photo, training
 
 VIEWS = ["today", "workouts", "nutrition", "sleep", "peds", "peptides", "supplements", "health", "settings"]
 
@@ -111,3 +113,85 @@ def test_remote_access_requires_password(monkeypatch):
     at.text_input[0].set_value("correct")
     at.button[0].click().run()
     assert at.title[0].value == "Today"
+
+
+def start_routine():
+    routine = db.insert("routines", name="Push")
+    bench = db.rows("SELECT id FROM exercises WHERE name = 'Bench Press (Barbell)'")[0]["id"]
+    plank = db.rows("SELECT id FROM exercises WHERE name = 'Plank'")[0]["id"]
+    training.add_exercise("routine", routine, bench, 2, 8)
+    training.add_exercise("routine", routine, plank, 1)
+    at = run("workouts")
+    button(at, "Start").click().run()
+    assert not at.exception, at.exception
+    return at
+
+
+def test_live_workout_from_routine_to_progress():
+    at = start_routine()
+    number(at, "Weight (lb)").set_value(225.0)
+    button(at, "Log set").click().run()
+    # The set is stored at once, and suggested for the next one.
+    assert db.rows("SELECT weight_kg, reps FROM sets") == [{"weight_kg": pytest.approx(102.06, abs=0.01), "reps": 8}]
+    assert number(at, "Weight (lb)").value == 225
+    button(at, "Log set").click().run()
+    number(at, "Minutes").set_value(1.5)
+    [b for b in at.button if b.label == "Log set"][1].click().run()
+    assert db.rows("SELECT duration_s FROM sets ORDER BY id DESC LIMIT 1") == [{"duration_s": 90}]
+    next(c for c in at.checkbox if c.label == "Save as a routine to repeat").check()
+    button(at, "Finish workout").click().run()
+    assert not at.exception, at.exception
+    assert training.current() is None
+    saved = db.rows("SELECT id FROM routines ORDER BY id DESC")
+    assert len(saved) == 2
+    assert [(i["name"], i["target_sets"], i["target_reps"]) for i in training.plan("routine", saved[0]["id"])] == [
+        ("Bench Press (Barbell)", 2, 8), ("Plank", 1, None),
+    ]
+    # Repeating it shows what was done last time.
+    at = run("workouts")
+    button(at, "Start").click().run()
+    assert any("225 lb x 8, 225 lb x 8" in c.value for c in at.caption)
+
+
+def test_workout_survives_a_new_session():
+    start_routine()
+    at = run("workouts")
+    assert [b.label for b in at.button if b.label == "Finish workout"]
+
+
+def estimate():
+    return food_photo.Estimate(
+        items=[
+            {"name": "Grilled chicken", "grams": 200, "kcal": 330, "protein": 62, "carbs": 0, "fat": 7, "fiber": 0},
+            {"name": "Rice", "grams": 150, "kcal": 195, "protein": 4, "carbs": 42, "fat": 0.5, "fiber": 0.6},
+        ],
+        confidence="medium", assumptions="Assumed no added oil.",
+    )
+
+
+def photo_page(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr(food_photo, "estimate", lambda data, details: estimate())
+    at = run("nutrition")
+    at.file_uploader[0].upload("food.jpg", b"not a photo", "image/jpeg").run()
+    assert not at.exception and "couldn't be read" in at.error[0].value
+    out = io.BytesIO()
+    Image.new("RGB", (60, 40), "green").save(out, "JPEG")
+    at.file_uploader[0].upload("food.jpg", out.getvalue(), "image/jpeg").run()
+    button(at, "Estimate").click().run()
+    assert not at.exception, at.exception
+    return at
+
+
+def test_photo_to_log_and_saved_meal(monkeypatch):
+    at = photo_page(monkeypatch)
+    number(at, "Grams").set_value(100.0).run()
+    next(t for t in at.text_input if t.label == "Save as a meal to reuse").set_value("Chicken bowl")
+    button(at, "Add to log").click().run()
+    assert not at.exception, at.exception
+    assert [r["kcal"] for r in db.rows("SELECT kcal FROM food_log ORDER BY id")] == [165, 195]
+    # Reuse half of the saved meal.
+    number(at, "Portion").set_value(0.5)
+    button(at, "Add meal").click().run()
+    assert not at.exception, at.exception
+    assert db.rows("SELECT SUM(kcal) k FROM food_log")[0]["k"] == 165 + 195 + 180

@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import hmac
-import os
-import sqlite3
-from datetime import date, datetime, time, timedelta
+import time as clock
+from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -13,20 +12,23 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from fitness import calc, db
+from fitness import calc, config, db
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
 
 
 # --- Time: the server may be in another zone, so follow the browser ---------------------
 
+def timezone() -> tzinfo:
+    try:
+        return ZoneInfo(st.context.timezone)
+    except Exception:  # No browser timezone available (e.g. in tests)
+        return datetime.now().astimezone().tzinfo
+
+
 def now() -> datetime:
     """The user's local wall-clock time, without tzinfo, to the minute."""
-    try:
-        current = datetime.now(ZoneInfo(st.context.timezone))
-    except Exception:  # No browser timezone available (e.g. in tests)
-        current = datetime.now()
-    return current.replace(tzinfo=None, second=0, microsecond=0)
+    return datetime.now(timezone()).replace(tzinfo=None, second=0, microsecond=0)
 
 
 def today() -> date:
@@ -35,15 +37,6 @@ def today() -> date:
 
 # --- Access -----------------------------------------------------------------------------
 
-def _password() -> str | None:
-    if os.environ.get("APP_PASSWORD"):
-        return os.environ["APP_PASSWORD"]
-    try:
-        return st.secrets.get("APP_PASSWORD")
-    except FileNotFoundError:
-        return None
-
-
 def _is_local() -> bool:
     host = st.context.headers.get("Host", "")
     return host.rsplit(":", 1)[0] in LOCAL_HOSTS or host in LOCAL_HOSTS
@@ -51,7 +44,7 @@ def _is_local() -> bool:
 
 def require_access() -> None:
     """Ask for the password if one is set. Without one, only serve this computer."""
-    password = _password()
+    password = config.secret("APP_PASSWORD")
     if not password:
         if _is_local():
             return
@@ -65,11 +58,12 @@ def require_access() -> None:
         return
     st.title("Fitness tracker")
     with st.form("sign_in"):
-        attempt = st.text_input("Password", type="password")
+        attempt = st.text_input("Password", type="password", autocomplete="current-password")
         if st.form_submit_button("Sign in", type="primary"):
-            if hmac.compare_digest(attempt.encode(), str(password).encode()):
+            if hmac.compare_digest(attempt.encode(), password.encode()):
                 st.session_state["signed_in"] = True
                 st.rerun()
+            clock.sleep(1)  # Slows down guessing
             st.error("Wrong password.")
     st.stop()
 
@@ -100,11 +94,12 @@ def show_toast() -> None:
 
 def explain(exc: Exception) -> str:
     text = str(exc)
-    if "UNIQUE" in text:
+    upper = text.upper()
+    if "UNIQUE" in upper:
         return "An entry with that name or date already exists."
-    if "FOREIGN KEY" in text:
+    if "FOREIGN KEY" in upper:
         return "That item is used by other entries, so it can't be deleted."
-    if "CHECK" in text or "NOT NULL" in text:
+    if "CHECK" in upper or "NULL" in upper:
         return "A value is missing or out of range. Nothing was saved."
     return text
 
@@ -186,7 +181,7 @@ def history(
             updates[ids[int(position)]] = values
         try:
             db.apply_changes(table, updates, [ids[int(p)] for p in deleted])
-        except (sqlite3.Error, ValueError) as exc:
+        except (*db.Error, ValueError) as exc:
             st.error(explain(exc))
             return
         st.session_state[f"{key}-version"] = st.session_state.get(f"{key}-version", 0) + 1

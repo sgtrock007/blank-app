@@ -2,7 +2,7 @@ from datetime import time, timedelta
 
 import streamlit as st
 
-from fitness import calc, compounds, db, ui
+from fitness import calc, compounds, db, training, ui
 
 today = ui.today()
 day = today.isoformat()
@@ -19,21 +19,29 @@ night = db.rows("SELECT * FROM sleep WHERE date = ?", [day])
 monday = today - timedelta(days=today.weekday())
 sets = db.rows(
     "SELECT COUNT(*) n FROM sets s JOIN workouts w ON w.id = s.workout_id"
-    " WHERE s.warmup = 0 AND w.date BETWEEN ? AND ?", [monday.isoformat(), day],
+    " WHERE s.warmup = 0 AND s.reps IS NOT NULL AND w.date BETWEEN ? AND ?", [monday.isoformat(), day],
 )[0]["n"]
 
-a, b, c, d, e = st.columns(5)
-a.metric("Calories", f"{food['kcal']:,.0f}", f"of {float(goals['kcal']):,.0f}", delta_color="off", delta_arrow="off")
-b.metric("Protein", f"{food['protein']:,.0f} g", f"of {float(goals['protein']):,.0f} g", delta_color="off", delta_arrow="off")
-c.metric("Water", f"{water / 1000:.1f} L", f"of {float(goals['water_ml']) / 1000:.1f} L", delta_color="off", delta_arrow="off")
 slept = (
     calc.sleep_hours(
         time.fromisoformat(night[0]["bedtime"]), time.fromisoformat(night[0]["wake_time"]), night[0]["awake_min"]
     )
     if night else None
 )
-d.metric("Sleep", f"{slept:.1f} h" if night else "–", f"of {float(goals['sleep_h']):g} h" if night else "not logged", delta_color="off", delta_arrow="off")
-e.metric("Working sets", sets, "this week", delta_color="off", delta_arrow="off")
+tiles = [
+    ("Calories", f"{food['kcal']:,.0f}", f"of {float(goals['kcal']):,.0f}"),
+    ("Protein", f"{food['protein']:,.0f} g", f"of {float(goals['protein']):,.0f} g"),
+    ("Water", f"{water / 1000:.1f} L", f"of {float(goals['water_ml']) / 1000:.1f} L"),
+    ("Sleep", f"{slept:.1f} h" if night else "–", f"of {float(goals['sleep_h']):g} h" if night else "not logged"),
+    ("Working sets", str(sets), "this week"),
+]
+# A horizontal container stays side by side on a phone, where columns would stack.
+with st.container(horizontal=True):
+    for label, value, note in tiles:
+        st.metric(label, value, note, delta_color="off", delta_arrow="off", width=145)
+
+if training.current():
+    st.page_link("views/workouts.py", label="Continue your workout", icon=":material/fitness_center:")
 
 left, right = st.columns([3, 2], gap="large")
 with left:

@@ -1,8 +1,7 @@
-import sqlite3
 
 import streamlit as st
 
-from fitness import db, ui
+from fitness import db, food_photo, hevy, ui
 
 s = db.get_settings()
 st.title("Settings and backup")
@@ -20,11 +19,29 @@ with st.form("settings"):
         db.save_settings({"units": units, **values})
         ui.saved("Settings saved")
 
+st.subheader("Connections")
+st.write(("A Hevy key is set. " if hevy.connected() else "Hevy isn't connected. Add a `HEVY_API_KEY`, which needs Hevy Pro. ")
+         + ("An Anthropic key is set, so photo estimates are on." if food_photo.connected() else "Photo estimates are off. Add an `ANTHROPIC_API_KEY`."))
+if hevy.connected():
+    if last := s.get("hevy_synced_at"):
+        st.caption("Regular syncs only bring in changes. Use a full import if something looks missing.")
+    if st.button("Import everything from Hevy again" if last else "Import from Hevy"):
+        try:
+            with st.spinner("Importing from Hevy. This can take a minute."):
+                counts = hevy.sync(ui.timezone(), full=True)
+        except hevy.HevyError as exc:
+            st.error(str(exc))
+        else:
+            ui.saved(f"Imported {counts['workouts']} workouts and {counts['routines']} routines")
+
 st.subheader("Backup")
-st.write(
-    "Everything is stored in one file on the machine running this app. If that is Streamlit Community Cloud, "
-    "the file is erased whenever the app restarts, so download a backup after each session."
-)
+if db.database_url():
+    st.write("Your data is in your hosted database, so it survives app restarts. A backup is still worth keeping.")
+else:
+    st.write(
+        "Everything is stored in one file on the machine running this app. If that is Streamlit Community Cloud, the "
+        "file is erased whenever the app restarts. Set `DATABASE_URL` to use a hosted database instead."
+    )
 st.download_button("Download backup", db.export_backup(), f"fitness-backup-{ui.today()}.json", "application/json")
 st.caption("The backup isn't encrypted and includes your compound and bloodwork history. Store it somewhere private.")
 
@@ -34,7 +51,7 @@ with st.expander("Restore from a backup"):
     if st.button("Restore", disabled=not (upload and sure)):
         try:
             count = db.restore_backup(upload.getvalue())
-        except (ValueError, sqlite3.Error) as exc:
+        except (ValueError, *db.Error) as exc:
             st.error(f"Nothing was changed. {ui.explain(exc)}")
         else:
             ui.saved(f"Restored {count} records")
